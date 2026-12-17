@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { fromZonedTime, formatInTimeZone } from 'date-fns-tz';
 import { getAccountByApiKey, extractApiKey } from '@/lib/accountAuth';
+import { findPatientByPhone } from '@/lib/agentParams';
 import { sendAppointmentEmail } from '@/lib/mail';
 import { es } from 'date-fns/locale/es';
 import { format } from 'date-fns';
@@ -40,6 +41,7 @@ export async function POST(request: Request) {
     }
 
     // 2. Resolve Patient (Upsert by Phone + Account)
+    phone = (await findPatientByPhone(account.id, phone))?.phone ?? phone;
     const patient = await prisma.patient.upsert({
       where: { phone_accountId: { phone, accountId: account.id } },
       update: { fullName, email: email || undefined },

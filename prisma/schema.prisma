@@ -17,15 +17,17 @@ enum Role {
   SUPERADMIN
 }
 
-// New statuses WAITING, IN_CONSULTATION, ATTENDED, NO_SHOW are added via SQL in Supabase Studio.
-// Once added to the DB enum, add them here too and re-run prisma generate.
+// Must match the "AppointmentStatus" enum in the database: a stored value missing here
+// makes every query that returns that appointment fail.
 enum AppointmentStatus {
   PENDING
   CONFIRMED
   CANCELLED
   COMPLETED
+  WAITING
+  IN_CONSULTATION
   ATTENDED
-  ABSENT
+  NO_SHOW
 }
 
 model User {

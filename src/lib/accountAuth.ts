@@ -9,25 +9,21 @@ import prisma from '@/lib/prisma';
 
 export async function getAccountByApiKey(apiKey: string | null | undefined) {
   if (!apiKey) return null;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const account = await (prisma as any).account.findUnique({ where: { apiKey } });
-    return account;
-  } catch {
-    return null;
-  }
+  // Let database errors propagate: callers answer 500 instead of a misleading "invalid API key".
+  return prisma.account.findUnique({ where: { apiKey } });
 }
 
 /**
  * Extract the API key from a Request object.
- * Priority: x-api-key header → x-account-key header → query param apiKey
+ * Priority: x-api-key header → x-account-key header → Authorization: Bearer → query param apiKey
  */
 export function extractApiKey(request: Request): string | null {
   const url = new URL(request.url);
-  return (
+  const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  const key =
     request.headers.get('x-api-key') ||
     request.headers.get('x-account-key') ||
-    url.searchParams.get('apiKey') ||
-    null
-  );
+    bearer ||
+    url.searchParams.get('apiKey');
+  return key?.trim() || null;
 }

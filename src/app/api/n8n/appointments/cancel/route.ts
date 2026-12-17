@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getAccountByApiKey, extractApiKey } from '@/lib/accountAuth';
+import { findPatientByPhone } from '@/lib/agentParams';
 import { fromZonedTime } from 'date-fns-tz';
 import { format } from 'date-fns';
 import { sendAppointmentEmail } from '@/lib/mail';
@@ -31,9 +32,7 @@ export async function POST(request: Request) {
     }
 
     // 1. Find Patient scoped to this account
-    const patient = await prisma.patient.findUnique({
-      where: { phone_accountId: { phone, accountId: account.id } },
-    });
+    const patient = await findPatientByPhone(account.id, phone);
 
     if (!patient) {
       return NextResponse.json({ success: false, error: 'Patient not found based on phone number' }, { status: 404 });

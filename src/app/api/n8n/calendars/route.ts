@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getAccountByApiKey, extractApiKey } from '@/lib/accountAuth';
+import { cleanParam, resolveSede } from '@/lib/agentParams';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +14,12 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const serviceId = searchParams.get('serviceId');
-    const subaccountId = searchParams.get('subaccountId');
+    const serviceId = cleanParam(searchParams.get('serviceId'));
+    const sede = await resolveSede(account.id, searchParams.get('subaccountId'));
+    if (sede.error) {
+      return NextResponse.json({ success: false, error: sede.error }, { status: 400 });
+    }
+    const subaccountId = sede.id;
 
     if (!serviceId && !subaccountId) {
       return NextResponse.json({ success: false, error: 'serviceId or subaccountId is required' }, { status: 400 });

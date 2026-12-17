@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getAccountByApiKey, extractApiKey } from '@/lib/accountAuth';
 import { fromZonedTime, formatInTimeZone } from 'date-fns-tz';
+import { AppointmentStatus } from '@prisma/client';
 
 export async function GET(request: Request) {
   try {
@@ -52,6 +53,9 @@ export async function GET(request: Request) {
     }
 
     if (status) {
+      if (!(status in AppointmentStatus)) {
+        return NextResponse.json({ success: false, error: `status inválido. Valores permitidos: ${Object.keys(AppointmentStatus).join(', ')}` }, { status: 400 });
+      }
       whereClause.status = status;
     } else {
       // Default: exclude cancelled appointments if not explicitly requested

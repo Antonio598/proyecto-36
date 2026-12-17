@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getAccountByApiKey, extractApiKey } from '@/lib/accountAuth';
+import { cleanParam, resolveSede } from '@/lib/agentParams';
 
 export async function GET(request: Request) {
   try {
@@ -12,8 +13,12 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const subaccountId = searchParams.get('subaccountId');
-    const doctorId = searchParams.get('doctorId');
+    const sede = await resolveSede(account.id, searchParams.get('subaccountId'));
+    if (sede.error) {
+      return NextResponse.json({ success: false, error: sede.error }, { status: 400 });
+    }
+    const subaccountId = sede.id;
+    const doctorId = cleanParam(searchParams.get('doctorId'));
 
     let whereClause: any = {
       isActive: true,
@@ -26,6 +31,13 @@ export async function GET(request: Request) {
     }
 
     if (doctorId) {
+      const doctor = await prisma.doctor.findFirst({
+        where: { id: doctorId, subaccount: { accountId: account.id } },
+        select: { id: true },
+      });
+      if (!doctor) {
+        return NextResponse.json({ success: false, error: `doctorId "${doctorId}" no existe en esta cuenta.` }, { status: 400 });
+      }
       whereClause.configurations = { some: { doctorId } };
     }
 

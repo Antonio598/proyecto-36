@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getAccountByApiKey, extractApiKey } from '@/lib/accountAuth';
+import { findPatientByPhone } from '@/lib/agentParams';
 import { fromZonedTime, toZonedTime } from 'date-fns-tz';
 import { format } from 'date-fns';
 import { sendAppointmentEmail } from '@/lib/mail';
@@ -31,9 +32,7 @@ export async function PUT(request: Request) {
     }
 
     // 1. Find Patient scoped to this account
-    const patient = await prisma.patient.findUnique({
-      where: { phone_accountId: { phone, accountId: account.id } },
-    });
+    const patient = await findPatientByPhone(account.id, phone);
 
     if (!patient) {
       return NextResponse.json({ success: false, error: 'Patient not found based on phone number' }, { status: 404 });
@@ -107,21 +106,31 @@ export async function PUT(request: Request) {
     let finalSubaccountId = subaccountId || appointment.subaccountId;
     if (finalSubaccountId) {
       const panamaDate = toZonedTime(newStart, PANAMA_TZ);
+      // Same rule selection as /availability: the calendar's own schedule wins;
+      // the sede schedule only applies when the calendar has no rules at all.
+      const dayOfWeek = panamaDate.getDay();
+      const calendarHasOwnRules = targetCalendarId
+        ? (await prisma.availabilityRule.count({ where: { calendarId: targetCalendarId } })) > 0
+        : false;
       const rules = await prisma.availabilityRule.findMany({
-        where: { subaccountId: finalSubaccountId, dayOfWeek: panamaDate.getDay() },
+        where: calendarHasOwnRules
+          ? { calendarId: targetCalendarId, dayOfWeek }
+          : { subaccountId: finalSubaccountId, dayOfWeek, ...(targetCalendarId && { calendarId: null }) },
       });
 
       if (rules.length === 0) {
         return NextResponse.json({ success: false, error: 'La clínica está cerrada en este día, no hay horarios disponibles.' }, { status: 400 });
       }
 
-      const rule = rules[0];
       const panamaDateStr = format(panamaDate, 'yyyy-MM-dd');
-      const workStart = fromZonedTime(`${panamaDateStr}T${rule.startTime}:00`, PANAMA_TZ);
-      const workEnd = fromZonedTime(`${panamaDateStr}T${rule.endTime}:00`, PANAMA_TZ);
+      const fits = rules.some(rule =>
+        newStart >= fromZonedTime(`${panamaDateStr}T${rule.startTime}:00`, PANAMA_TZ) &&
+        newEnd <= fromZonedTime(`${panamaDateStr}T${rule.endTime}:00`, PANAMA_TZ)
+      );
 
-      if (newStart < workStart || newEnd > workEnd) {
-        return NextResponse.json({ success: false, error: `El horario debe estar dentro de la disponibilidad (${rule.startTime} - ${rule.endTime}).` }, { status: 400 });
+      if (!fits) {
+        const hours = rules.map(r => `${r.startTime} - ${r.endTime}`).join(', ');
+        return NextResponse.json({ success: false, error: `El horario debe estar dentro de la disponibilidad (${hours}).` }, { status: 400 });
       }
     }
 

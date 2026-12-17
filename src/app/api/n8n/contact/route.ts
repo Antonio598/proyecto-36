@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getAccountByApiKey, extractApiKey } from '@/lib/accountAuth';
+import { findPatientByPhone } from '@/lib/agentParams';
 
 export async function POST(request: Request) {
   try {
@@ -26,9 +27,7 @@ export async function POST(request: Request) {
     }
 
     // Try to find existing patient by phone in this account
-    const patient = await prisma.patient.findUnique({
-      where: { phone_accountId: { phone: phoneClean, accountId: account.id } },
-    });
+    const patient = await findPatientByPhone(account.id, phoneClean);
 
     // Find existing ContactLog for this phone+account
     const existing = await (prisma as any).contactLog.findFirst({

@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getAccountByApiKey, extractApiKey } from '@/lib/accountAuth';
+import { cleanParam, resolveSede } from '@/lib/agentParams';
 import { fromZonedTime, toZonedTime, formatInTimeZone } from 'date-fns-tz';
 import { format, addDays, addMinutes, isBefore, isAfter } from 'date-fns';
 
@@ -16,11 +17,15 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url);
-    const dateStr    = searchParams.get('date');
-    const subaccountId = searchParams.get('subaccountId');
-    const doctorId   = searchParams.get('doctorId');
-    const calendarId = searchParams.get('calendarId');
-    const serviceId  = searchParams.get('serviceId');
+    const dateStr    = cleanParam(searchParams.get('date'));
+    const sede = await resolveSede(account.id, searchParams.get('subaccountId'));
+    if (sede.error) {
+      return NextResponse.json({ success: false, error: sede.error }, { status: 400 });
+    }
+    const subaccountId = sede.id;
+    const doctorId   = cleanParam(searchParams.get('doctorId'));
+    const calendarId = cleanParam(searchParams.get('calendarId'));
+    const serviceId  = cleanParam(searchParams.get('serviceId'));
     const durationParam = searchParams.get('duration');
 
     const nowInPanama = toZonedTime(new Date(), PANAMA_TZ);
@@ -68,14 +73,15 @@ export async function GET(request: Request) {
     let targetSubaccountId = subaccountId;
     let targetDoctorId = doctorId || null;
     if (calendarId) {
-      const cal = await prisma.calendar.findUnique({
-        where: { id: calendarId },
+      const cal = await prisma.calendar.findFirst({
+        where: { id: calendarId, subaccount: { accountId: account.id } },
         select: { subaccountId: true, doctorId: true }
       });
-      if (cal) {
-        targetSubaccountId = cal.subaccountId;
-        targetDoctorId = cal.doctorId;
+      if (!cal) {
+        return NextResponse.json({ success: false, error: `calendarId "${calendarId}" no existe en esta cuenta.` }, { status: 400 });
       }
+      targetSubaccountId = cal.subaccountId;
+      targetDoctorId = cal.doctorId;
     }
 
     // --- Fetch existing appointments + blockers ---
@@ -226,7 +232,19 @@ export async function GET(request: Request) {
       }
     }
 
-    return NextResponse.json({ success: true, count: freeSlots.length, data: freeSlots });
+    // Tell "no schedule configured" apart from "fully booked"
+    const hasSchedule = allRules.some(r =>
+      calendarId
+        ? r.calendarId === calendarId || (!r.calendarId && r.subaccountId === targetSubaccountId)
+        : !targetSubaccountId || r.subaccountId === targetSubaccountId
+    );
+
+    return NextResponse.json({
+      success: true,
+      count: freeSlots.length,
+      data: freeSlots,
+      ...(!hasSchedule && { message: 'Esta sede o calendario no tiene horarios de atención configurados.' }),
+    });
   } catch (error) {
     console.error('Error in n8n/availability GET:', error);
     return NextResponse.json({ success: false, error: 'Internal Server Error' }, { status: 500 });

@@ -6,8 +6,9 @@ import { getAccountIdFromRequest } from '@/lib/serverAuth';
 export async function GET(request: Request) {
   try {
     const accountId = getAccountIdFromRequest(request);
+    if (!accountId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const subaccounts = await prisma.subaccount.findMany({
-      where: accountId ? { accountId } : {},
+      where: { accountId },
       orderBy: { createdAt: 'asc' },
       include: {
         _count: { select: { doctors: true, services: true, appointments: true } }
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const accountId = getAccountIdFromRequest(request);
+    if (!accountId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     const body = await request.json();
     const { name } = body;
 
